@@ -1,0 +1,194 @@
+{
+  "experiment": "join_shape",
+  "title": "Join order and algorithm across a 3-order-of-magnitude size range",
+  "question": "Q9 joins a ~30-row reference table to the bridge table to game to series. Which table does MySQL drive from, and does it pick a hash join or nested loop with index lookup?",
+  "query": "Q9",
+  "application_question": "How has one agent's presence on one map moved across patches?",
+  "sql": "SELECT      s.patch,\n            COUNT(DISTINCT g.game_id)                                   AS maps,\n            SUM(a.name = %s)                                            AS picks,\n            ROUND(SUM(a.name = %s) / COUNT(DISTINCT g.game_id), 2)      AS picks_per_map\nFROM        game g\nJOIN        series s ON s.series_id = g.series_id\nJOIN        map    m ON m.map_id    = g.map_id\nJOIN        player_game_agent pga ON pga.game_id = g.game_id\nJOIN        agent  a ON a.agent_id = pga.agent_id\nWHERE       m.name = %s\n  AND       s.patch IS NOT NULL\nGROUP BY    s.patch\nORDER BY    s.patch",
+  "params": [
+    "Viper",
+    "Viper",
+    "Breeze"
+  ],
+  "server": "26.10.0",
+  "run_at": "2026-12-10T19:50:20",
+  "rounds": 3,
+  "repeat": 11,
+  "stats_sample_pages": 1000,
+  "designs": [
+    {
+      "design": "no extra index",
+      "hypothesis": "Only primary keys and the FK indexes.",
+      "indexes": [],
+      "first_ms": [
+        1.431,
+        1.414,
+        1.466
+      ],
+      "warm_ms": [
+        1.415,
+        1.371,
+        1.359,
+        1.401,
+        1.405,
+        1.405,
+        1.426,
+        1.404,
+        1.374,
+        1.4,
+        1.411,
+        1.409,
+        1.386,
+        1.367,
+        1.363,
+        1.389,
+        1.383,
+        1.401,
+        1.391,
+        1.404,
+        1.375,
+        1.363,
+        1.36,
+        1.389,
+        1.393,
+        1.366,
+        1.366,
+        1.379,
+        1.373,
+        1.362
+      ],
+      "est_cost_by_round": [
+        852.0,
+        852.0,
+        852.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)\n    -> Sort: s.patch\n        -> Stream results  (cost=852 rows=1611)\n            -> Nested loop inner join  (cost=852 rows=1611)\n                -> Nested loop inner join  (cost=288 rows=1611)\n                    -> Nested loop inner join  (cost=85.8 rows=161)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179)\n                        -> Filter: (s.patch is not null)  (cost=0.251 rows=0.9)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.251 rows=1)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.261 rows=10)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)\n    -> Sort: s.patch\n        -> Stream results  (cost=852 rows=1611)\n            -> Nested loop inner join  (cost=852 rows=1611)\n                -> Nested loop inner join  (cost=288 rows=1611)\n                    -> Nested loop inner join  (cost=85.8 rows=161)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179)\n                        -> Filter: (s.patch is not null)  (cost=0.251 rows=0.9)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.251 rows=1)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.261 rows=10)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1)\n"
+        }
+      ],
+      "explain_analyze": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)  (actual time=1.2..1.34 rows=9 loops=1)\n    -> Sort: s.patch  (actual time=1.14..1.18 rows=1360 loops=1)\n        -> Stream results  (cost=852 rows=1611) (actual time=0.0749..1.01 rows=1360 loops=1)\n            -> Nested loop inner join  (cost=852 rows=1611) (actual time=0.0738..0.872 rows=1360 loops=1)\n                -> Nested loop inner join  (cost=288 rows=1611) (actual time=0.0727..0.413 rows=1360 loops=1)\n                    -> Nested loop inner join  (cost=85.8 rows=161) (actual time=0.0705..0.179 rows=136 loops=1)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179) (actual time=0.0677..0.0734 rows=179 loops=1)\n                        -> Filter: (s.patch is not null)  (cost=0.251 rows=0.9) (actual time=501e-6..531e-6 rows=0.76 loops=179)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.251 rows=1) (actual time=436e-6..451e-6 rows=1 loops=179)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.261 rows=10) (actual time=0.00101..0.0014 rows=10 loops=136)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1) (actual time=253e-6..268e-6 rows=1 loops=1360)\n",
+      "rows_returned": 9
+    },
+    {
+      "design": "INDEX(agent_id) on bridge",
+      "hypothesis": "Gives a nested-loop path driven from the agent table.",
+      "indexes": [
+        "CREATE INDEX ix_pga_agent ON player_game_agent (agent_id)"
+      ],
+      "first_ms": [
+        1.515,
+        1.422,
+        1.381
+      ],
+      "warm_ms": [
+        1.496,
+        1.35,
+        1.304,
+        1.35,
+        1.372,
+        1.339,
+        1.335,
+        1.335,
+        1.343,
+        1.316,
+        1.403,
+        1.392,
+        1.429,
+        1.424,
+        1.44,
+        1.388,
+        1.378,
+        1.377,
+        1.401,
+        1.361,
+        1.401,
+        1.368,
+        1.372,
+        1.366,
+        1.418,
+        1.409,
+        1.428,
+        1.406,
+        1.38,
+        1.37
+      ],
+      "est_cost_by_round": [
+        852.0,
+        852.0,
+        852.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)\n    -> Sort: s.patch\n        -> Stream results  (cost=852 rows=1611)\n            -> Nested loop inner join  (cost=852 rows=1611)\n                -> Nested loop inner join  (cost=288 rows=1611)\n                    -> Nested loop inner join  (cost=85.8 rows=161)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179)\n                        -> Filter: (s.patch is not null)  (cost=0.251 rows=0.9)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.251 rows=1)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.261 rows=10)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)\n    -> Sort: s.patch\n        -> Stream results  (cost=852 rows=1611)\n            -> Nested loop inner join  (cost=852 rows=1611)\n                -> Nested loop inner join  (cost=288 rows=1611)\n                    -> Nested loop inner join  (cost=85.8 rows=161)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179)\n                        -> Filter: (s.patch is not null)  (cost=0.251 rows=0.9)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.251 rows=1)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.261 rows=10)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1)\n"
+        }
+      ],
+      "explain_analyze": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)  (actual time=1.19..1.33 rows=9 loops=1)\n    -> Sort: s.patch  (actual time=1.14..1.17 rows=1360 loops=1)\n        -> Stream results  (cost=852 rows=1611) (actual time=0.0712..1.01 rows=1360 loops=1)\n            -> Nested loop inner join  (cost=852 rows=1611) (actual time=0.0703..0.867 rows=1360 loops=1)\n                -> Nested loop inner join  (cost=288 rows=1611) (actual time=0.0692..0.404 rows=1360 loops=1)\n                    -> Nested loop inner join  (cost=85.8 rows=161) (actual time=0.067..0.175 rows=136 loops=1)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179) (actual time=0.0649..0.0702 rows=179 loops=1)\n                        -> Filter: (s.patch is not null)  (cost=0.251 rows=0.9) (actual time=487e-6..517e-6 rows=0.76 loops=179)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.251 rows=1) (actual time=426e-6..439e-6 rows=1 loops=179)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.261 rows=10) (actual time=987e-6..0.00138 rows=10 loops=136)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1) (actual time=257e-6..271e-6 rows=1 loops=1360)\n",
+      "rows_returned": 9
+    },
+    {
+      "design": "INDEX(patch) on series",
+      "hypothesis": "Helps the GROUP BY on patch, maybe supplying order.",
+      "indexes": [
+        "CREATE INDEX ix_series_patch ON series (patch)"
+      ],
+      "first_ms": [
+        1.477,
+        1.544,
+        1.436
+      ],
+      "warm_ms": [
+        1.468,
+        1.506,
+        1.466,
+        1.505,
+        1.54,
+        1.494,
+        1.479,
+        1.553,
+        1.554,
+        1.502,
+        1.489,
+        1.486,
+        1.486,
+        1.546,
+        1.506,
+        1.514,
+        1.546,
+        1.518,
+        1.479,
+        1.484,
+        1.416,
+        1.397,
+        1.357,
+        1.387,
+        1.466,
+        1.432,
+        1.415,
+        1.45,
+        1.459,
+        1.405
+      ],
+      "est_cost_by_round": [
+        779.0,
+        779.0,
+        779.0
+      ],
+      "fk_indexes_restored": [
+        "player_game_agent.ix_pga_agent"
+      ],
+      "explain_tree": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)\n    -> Sort: s.patch\n        -> Stream results  (cost=779 rows=1457)\n            -> Nested loop inner join  (cost=779 rows=1457)\n                -> Nested loop inner join  (cost=269 rows=1457)\n                    -> Nested loop inner join  (cost=85.8 rows=146)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179)\n                        -> Filter: (s.patch is not null)  (cost=0.25 rows=0.814)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.262 rows=10)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)\n    -> Sort: s.patch\n        -> Stream results  (cost=779 rows=1457)\n            -> Nested loop inner join  (cost=779 rows=1457)\n                -> Nested loop inner join  (cost=269 rows=1457)\n                    -> Nested loop inner join  (cost=85.8 rows=146)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179)\n                        -> Filter: (s.patch is not null)  (cost=0.25 rows=0.814)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.262 rows=10)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1)\n"
+        }
+      ],
+      "explain_analyze": "-> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)  (actual time=1.32..1.48 rows=9 loops=1)\n    -> Sort: s.patch  (actual time=1.27..1.31 rows=1360 loops=1)\n        -> Stream results  (cost=779 rows=1457) (actual time=0.079..1.13 rows=1360 loops=1)\n            -> Nested loop inner join  (cost=779 rows=1457) (actual time=0.0782..0.971 rows=1360 loops=1)\n                -> Nested loop inner join  (cost=269 rows=1457) (actual time=0.0771..0.452 rows=1360 loops=1)\n                    -> Nested loop inner join  (cost=85.8 rows=146) (actual time=0.0749..0.195 rows=136 loops=1)\n                        -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179) (actual time=0.0728..0.0787 rows=179 loops=1)\n                        -> Filter: (s.patch is not null)  (cost=0.25 rows=0.814) (actual time=547e-6..580e-6 rows=0.76 loops=179)\n                            -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1) (actual time=475e-6..491e-6 rows=1 loops=179)\n                    -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.262 rows=10) (actual time=0.0011..0.00155 rows=10 loops=136)\n                -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1) (actual time=290e-6..305e-6 rows=1 loops=1360)\n",
+      "rows_returned": 9
+    }
+  ]
+}

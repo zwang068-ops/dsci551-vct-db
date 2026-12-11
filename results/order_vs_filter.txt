@@ -1,0 +1,64 @@
+==============================================================================
+[1/5] order_vs_filter: Filter versus ordering, isolated on the fact table
+MySQL 26.10.0   run 2026-12-10T19:50:15   3 rounds x 11 runs
+
+Question: Q7 filters on side and orders by rating with a LIMIT. The filter and the sort want different indexes. Which does MySQL serve, and does composite column order change the answer?
+Query:    Q7CORE ('all',) - Same question as Q7, with the six dimension joins stripped off.
+
+Designs and what I expected:
+  #1 no index: Full scan plus an explicit sort.
+  #2 INDEX(rating): Ordering can come from the index, but side is a residual filter so it may read far more than 20 rows.
+  #3 INDEX(side, rating): Leading column has only 3 values, but once side is fixed the index is already in rating order, so no sort at all.
+  #4 INDEX(rating, side): Ordering first, filter as a residual. Expected to be worse than (side, rating) for this query.
+
+PLAN (EXPLAIN ANALYZE)
+#  design               index used          main access path                   sort?  temp table?  est. cost  rows fetched
+-  -------------------  ------------------  ---------------------------------  -----  -----------  ---------  ------------
+1  no index             (none)              Table scan on pgs                  YES    no                5868        58,120
+2  INDEX(rating)        ix_pgs_rating       Index range scan on pgs (reverse)  no     no                5868            20
+3  INDEX(side, rating)  ix_pgs_side_rating  Index range scan on pgs (reverse)  no     no                5868            20
+4  INDEX(rating, side)  ix_pgs_rating_side  Index range scan on pgs (reverse)  no     no                5868            20
+
+TIME (ms; median and middle half of 30 runs per design)
+#  design               first ms  median ms  middle half     vs #1
+-  -------------------  --------  ---------  -----------  --------
+1  no index                 8.52       8.57    8.47-8.76  baseline
+2  INDEX(rating)            3.05       2.97    2.83-3.04      -65%
+3  INDEX(side, rating)      2.05       1.98    1.96-2.03      -77%
+4  INDEX(rating, side)      3.01       2.88    2.86-2.90      -66%
+
+READING IT
+  - Fastest: #3 INDEX(side, rating), median 1.98 ms.
+  - No other design overlaps it, so the gap is real, not noise.
+  - #2 vs #1: 65% faster (8.57 -> 2.97 ms).
+  - #3 vs #1: 77% faster (8.57 -> 1.98 ms).
+  - #4 vs #1: 66% faster (8.57 -> 2.88 ms).
+  - The optimizer gives every design the same cost (5868), so its estimate cannot separate them. Only the clock does.
+  - Cost estimates were identical in all 3 rounds.
+
+How to read the tables:
+  - sort? YES means MySQL sorted the rows itself; no, with an index, means the index already supplied the order.
+  - temp table? YES means MySQL built a temporary table (here, for a GROUP BY) instead of aggregating the rows as they stream in.
+  - est. cost is the optimizer's own estimate, in its internal units, read from the highest step of the EXPLAIN plan that carries one (a final LIMIT or aggregate often carries none). Lower means it expects less work. Compare it between designs of one experiment, not across experiments.
+  - rows fetched is how many rows the table and index access steps handed to the rest of the plan (EXPLAIN ANALYZE actual rows x loops). With a LIMIT, an index scan can stop after 20.
+  - first ms is the first run after each design is built; median ms and the middle half (25th to 75th percentile) come from the other runs. Two designs whose middle halves overlap are a tie.
+
+FULL PLANS
+--- #1 no index ---
+  -> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=10.3..10.3 rows=20 loops=1)
+      -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (cost=5868 rows=58120) (actual time=10.3..10.3 rows=20 loops=1)
+          -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=58120) (actual time=0.554..9.17 rows=18930 loops=1)
+              -> Table scan on pgs  (cost=5868 rows=58120) (actual time=0.553..6.95 rows=58120 loops=1)
+
+--- #2 INDEX(rating) ---
+  -> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=2.89..2.89 rows=20 loops=1)
+      -> Index range scan on pgs using ix_pgs_rating over (NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060) (actual time=2.89..2.89 rows=20 loops=1)
+
+--- #3 INDEX(side, rating) ---
+  -> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=1.86..1.86 rows=20 loops=1)
+      -> Index range scan on pgs using ix_pgs_side_rating over (side = 'all' AND NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060) (actual time=1.86..1.86 rows=20 loops=1)
+
+--- #4 INDEX(rating, side) ---
+  -> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=2.76..2.76 rows=20 loops=1)
+      -> Index range scan on pgs using ix_pgs_rating_side over (NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060) (actual time=2.76..2.76 rows=20 loops=1)
+

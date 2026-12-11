@@ -1,0 +1,16 @@
+{
+  "matches_parsed": 775,
+  "matches_failed": 0,
+  "values_checked": 641318,
+  "total_nulled": 10,
+  "nulled": {
+    "player_game_stat": {
+      "first_deaths": 1,
+      "kills": 1,
+      "acs": 4,
+      "adr": 4
+    }
+  },
+  "new_agents_role_defaulted": [],
+  "new_maps": []
+}

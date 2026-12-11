@@ -1,0 +1,132 @@
+{
+  "experiment": "covering",
+  "title": "Covering index versus lookup",
+  "question": "Q2 is a point lookup on one player. Does eliminating the table access with a covering index actually show up in the timing?",
+  "query": "Q2",
+  "application_question": "For one player, how does attack-side ACS compare with defense-side ACS across their most recent maps?",
+  "sql": "SELECT      s.played_at,\n            m.name                                                  AS map,\n            MAX(CASE WHEN pgs.side = 'all'     THEN pgs.acs END)    AS map_acs,\n            MAX(CASE WHEN pgs.side = 'attack'  THEN pgs.acs END)    AS attack_acs,\n            MAX(CASE WHEN pgs.side = 'defense' THEN pgs.acs END)    AS defense_acs,\n            MAX(CASE WHEN pgs.side = 'all'     THEN pgs.rating END) AS rating\nFROM        player_game_stat pgs\nJOIN        game   g ON g.game_id   = pgs.game_id\nJOIN        series s ON s.series_id = g.series_id\nJOIN        map    m ON m.map_id    = g.map_id\nWHERE       pgs.player_id = %s\nGROUP BY    pgs.game_id, s.played_at, m.name\nORDER BY    s.played_at DESC\nLIMIT 20",
+  "params": [
+    8480
+  ],
+  "server": "26.10.0",
+  "run_at": "2026-12-10T19:50:18",
+  "rounds": 3,
+  "repeat": 11,
+  "stats_sample_pages": 1000,
+  "designs": [
+    {
+      "design": "FK index only (constraint-supplied)",
+      "hypothesis": "The foreign key on player_id already indexes it. The index finds the rows, then one lookup per row fetches the stats.",
+      "indexes": [],
+      "first_ms": [
+        0.783,
+        0.729,
+        0.818
+      ],
+      "warm_ms": [
+        0.754,
+        0.718,
+        0.72,
+        0.712,
+        0.711,
+        0.717,
+        0.709,
+        0.721,
+        0.712,
+        0.718,
+        0.641,
+        0.651,
+        0.659,
+        0.611,
+        0.6,
+        0.661,
+        1.103,
+        0.936,
+        0.673,
+        0.708,
+        0.789,
+        0.754,
+        0.708,
+        0.707,
+        0.629,
+        0.622,
+        0.609,
+        0.577,
+        0.569,
+        0.584
+      ],
+      "est_cost_by_round": [
+        518.0,
+        518.0,
+        518.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Limit: 20 row(s)\n    -> Sort: s.played_at DESC, limit input to 20 row(s) per chunk\n        -> Stream results  (cost=518 rows=318)\n            -> Group aggregate: max((case when (pgs.side = 'all') then pgs.acs end)), max((case when (pgs.side = 'attack') then pgs.acs end)), max((case when (pgs.side = 'defense') then pgs.acs end)), max((case when (pgs.side = 'all') then pgs.rating end))  (cost=518 rows=318)\n                -> Nested loop inner join  (cost=445 rows=318)\n                    -> Nested loop inner join  (cost=334 rows=318)\n                        -> Nested loop inner join  (cost=223 rows=318)\n                            -> Index lookup on pgs using fk_pgs_player (player_id = 8480)  (cost=111 rows=318)\n                            -> Single-row index lookup on g using PRIMARY (game_id = pgs.game_id)  (cost=0.25 rows=1)\n                        -> Single-row index lookup on m using PRIMARY (map_id = g.map_id)  (cost=0.25 rows=1)\n                    -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Limit: 20 row(s)\n    -> Sort: s.played_at DESC, limit input to 20 row(s) per chunk\n        -> Stream results  (cost=518 rows=318)\n            -> Group aggregate: max((case when (pgs.side = 'all') then pgs.acs end)), max((case when (pgs.side = 'attack') then pgs.acs end)), max((case when (pgs.side = 'defense') then pgs.acs end)), max((case when (pgs.side = 'all') then pgs.rating end))  (cost=518 rows=318)\n                -> Nested loop inner join  (cost=445 rows=318)\n                    -> Nested loop inner join  (cost=334 rows=318)\n                        -> Nested loop inner join  (cost=223 rows=318)\n                            -> Index lookup on pgs using fk_pgs_player (player_id = 8480)  (cost=111 rows=318)\n                            -> Single-row index lookup on g using PRIMARY (game_id = pgs.game_id)  (cost=0.25 rows=1)\n                        -> Single-row index lookup on m using PRIMARY (map_id = g.map_id)  (cost=0.25 rows=1)\n                    -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1)\n"
+        }
+      ],
+      "explain_analyze": "-> Limit: 20 row(s)  (actual time=0.485..0.486 rows=20 loops=1)\n    -> Sort: s.played_at DESC, limit input to 20 row(s) per chunk  (actual time=0.485..0.485 rows=20 loops=1)\n        -> Stream results  (cost=518 rows=318) (actual time=0.119..0.471 rows=106 loops=1)\n            -> Group aggregate: max((case when (pgs.side = 'all') then pgs.acs end)), max((case when (pgs.side = 'attack') then pgs.acs end)), max((case when (pgs.side = 'defense') then pgs.acs end)), max((case when (pgs.side = 'all') then pgs.rating end))  (cost=518 rows=318) (actual time=0.118..0.451 rows=106 loops=1)\n                -> Nested loop inner join  (cost=445 rows=318) (actual time=0.112..0.385 rows=318 loops=1)\n                    -> Nested loop inner join  (cost=334 rows=318) (actual time=0.11..0.325 rows=318 loops=1)\n                        -> Nested loop inner join  (cost=223 rows=318) (actual time=0.109..0.257 rows=318 loops=1)\n                            -> Index lookup on pgs using fk_pgs_player (player_id = 8480)  (cost=111 rows=318) (actual time=0.107..0.167 rows=318 loops=1)\n                            -> Single-row index lookup on g using PRIMARY (game_id = pgs.game_id)  (cost=0.25 rows=1) (actual time=196e-6..211e-6 rows=1 loops=318)\n                        -> Single-row index lookup on m using PRIMARY (map_id = g.map_id)  (cost=0.25 rows=1) (actual time=123e-6..140e-6 rows=1 loops=318)\n                    -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1) (actual time=103e-6..118e-6 rows=1 loops=318)\n",
+      "rows_returned": 20
+    },
+    {
+      "design": "INDEX(player_id, side, acs, rating)",
+      "hypothesis": "Should report a covering index: every column the query reads is in the index, so the table is never touched.",
+      "indexes": [
+        "CREATE INDEX ix_pgs_cover ON player_game_stat (player_id, side, acs, rating)"
+      ],
+      "first_ms": [
+        0.904,
+        0.807,
+        0.926
+      ],
+      "warm_ms": [
+        0.875,
+        0.893,
+        0.875,
+        0.857,
+        0.848,
+        0.842,
+        0.855,
+        0.855,
+        0.854,
+        0.837,
+        0.767,
+        0.797,
+        0.726,
+        0.706,
+        0.702,
+        0.745,
+        0.847,
+        0.834,
+        0.85,
+        0.776,
+        0.898,
+        0.873,
+        0.858,
+        0.846,
+        0.835,
+        0.828,
+        0.831,
+        0.828,
+        0.84,
+        0.844
+      ],
+      "est_cost_by_round": [
+        366.0,
+        366.0,
+        366.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Limit: 20 row(s)\n    -> Sort: s.played_at DESC, limit input to 20 row(s) per chunk\n        -> Table scan on <temporary>\n            -> Aggregate using temporary table\n                -> Nested loop inner join  (cost=366 rows=318)\n                    -> Nested loop inner join  (cost=255 rows=318)\n                        -> Nested loop inner join  (cost=144 rows=318)\n                            -> Covering index lookup on pgs using ix_pgs_cover (player_id = 8480)  (cost=32.2 rows=318)\n                            -> Single-row index lookup on g using PRIMARY (game_id = pgs.game_id)  (cost=0.25 rows=1)\n                        -> Single-row index lookup on m using PRIMARY (map_id = g.map_id)  (cost=0.25 rows=1)\n                    -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Limit: 20 row(s)\n    -> Sort: s.played_at DESC, limit input to 20 row(s) per chunk\n        -> Table scan on <temporary>\n            -> Aggregate using temporary table\n                -> Nested loop inner join  (cost=366 rows=318)\n                    -> Nested loop inner join  (cost=255 rows=318)\n                        -> Nested loop inner join  (cost=144 rows=318)\n                            -> Covering index lookup on pgs using ix_pgs_cover (player_id = 8480)  (cost=32.2 rows=318)\n                            -> Single-row index lookup on g using PRIMARY (game_id = pgs.game_id)  (cost=0.25 rows=1)\n                        -> Single-row index lookup on m using PRIMARY (map_id = g.map_id)  (cost=0.25 rows=1)\n                    -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1)\n"
+        }
+      ],
+      "explain_analyze": "-> Limit: 20 row(s)  (actual time=0.601..0.602 rows=20 loops=1)\n    -> Sort: s.played_at DESC, limit input to 20 row(s) per chunk  (actual time=0.601..0.601 rows=20 loops=1)\n        -> Table scan on <temporary>  (actual time=0.585..0.591 rows=106 loops=1)\n            -> Aggregate using temporary table  (actual time=0.584..0.584 rows=106 loops=1)\n                -> Nested loop inner join  (cost=366 rows=318) (actual time=0.022..0.466 rows=318 loops=1)\n                    -> Nested loop inner join  (cost=255 rows=318) (actual time=0.0203..0.31 rows=318 loops=1)\n                        -> Nested loop inner join  (cost=144 rows=318) (actual time=0.0191..0.201 rows=318 loops=1)\n                            -> Covering index lookup on pgs using ix_pgs_cover (player_id = 8480)  (cost=32.2 rows=318) (actual time=0.0167..0.0336 rows=318 loops=1)\n                            -> Single-row index lookup on g using PRIMARY (game_id = pgs.game_id)  (cost=0.25 rows=1) (actual time=443e-6..460e-6 rows=1 loops=318)\n                        -> Single-row index lookup on m using PRIMARY (map_id = g.map_id)  (cost=0.25 rows=1) (actual time=262e-6..280e-6 rows=1 loops=318)\n                    -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1) (actual time=406e-6..423e-6 rows=1 loops=318)\n",
+      "rows_returned": 20
+    }
+  ]
+}

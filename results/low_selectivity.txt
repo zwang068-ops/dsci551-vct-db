@@ -1,0 +1,50 @@
+==============================================================================
+[5/5] low_selectivity: A low-selectivity index: does the optimizer refuse it?
+MySQL 26.10.0   run 2026-12-10T19:50:27   3 rounds x 11 runs
+
+Question: side has three values, so an index on side alone matches a third of the table. Does MySQL use it or scan instead, and is its choice the faster one?
+Query:    Q7CORE ('all',) - Same question as Q7, with the six dimension joins stripped off.
+
+Designs and what I expected:
+  #1 no index: Baseline.
+  #2 INDEX(side): Expected to be ignored: one third of the table is not worth an index lookup per row.
+
+PLAN (EXPLAIN ANALYZE)
+#  design       index used   main access path     sort?  temp table?  est. cost  rows fetched
+-  -----------  -----------  -------------------  -----  -----------  ---------  ------------
+1  no index     (none)       Table scan on pgs    YES    no                5868        58,120
+2  INDEX(side)  ix_pgs_side  Index lookup on pgs  YES    no                2784        19,660
+
+TIME (ms; median and middle half of 30 runs per design)
+#  design       first ms  median ms  middle half     vs #1
+-  -----------  --------  ---------  -----------  --------
+1  no index         8.61       8.69    8.60-8.90  baseline
+2  INDEX(side)     11.29      11.25  11.20-11.29      +30%
+
+READING IT
+  - Fastest: #1 no index, median 8.69 ms.
+  - No other design overlaps it, so the gap is real, not noise.
+  - #2 vs #1: 30% slower (8.69 -> 11.25 ms).
+  - Optimizer's cheapest estimate: #2 INDEX(side) (cost 2784). The clock disagrees: it measured 11.25 ms against 8.69 ms.
+  - Cost estimates were identical in all 3 rounds.
+
+How to read the tables:
+  - sort? YES means MySQL sorted the rows itself; no, with an index, means the index already supplied the order.
+  - temp table? YES means MySQL built a temporary table (here, for a GROUP BY) instead of aggregating the rows as they stream in.
+  - est. cost is the optimizer's own estimate, in its internal units, read from the highest step of the EXPLAIN plan that carries one (a final LIMIT or aggregate often carries none). Lower means it expects less work. Compare it between designs of one experiment, not across experiments.
+  - rows fetched is how many rows the table and index access steps handed to the rest of the plan (EXPLAIN ANALYZE actual rows x loops). With a LIMIT, an index scan can stop after 20.
+  - first ms is the first run after each design is built; median ms and the middle half (25th to 75th percentile) come from the other runs. Two designs whose middle halves overlap are a tie.
+
+FULL PLANS
+--- #1 no index ---
+  -> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=9.48..9.48 rows=20 loops=1)
+      -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (cost=5868 rows=58120) (actual time=9.48..9.48 rows=20 loops=1)
+          -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=58120) (actual time=0.482..8.38 rows=18930 loops=1)
+              -> Table scan on pgs  (cost=5868 rows=58120) (actual time=0.482..6.34 rows=58120 loops=1)
+
+--- #2 INDEX(side) ---
+  -> Limit: 20 row(s)  (cost=2784 rows=20) (actual time=11.7..11.7 rows=20 loops=1)
+      -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (cost=2784 rows=29060) (actual time=11.7..11.7 rows=20 loops=1)
+          -> Filter: (pgs.rating is not null)  (cost=2784 rows=29060) (actual time=1.38..10.7 rows=18930 loops=1)
+              -> Index lookup on pgs using ix_pgs_side (side = 'all'), with index condition: (pgs.side = 'all')  (cost=2784 rows=29060) (actual time=1.38..10.2 rows=19660 loops=1)
+

@@ -1,0 +1,248 @@
+{
+  "experiment": "order_vs_filter",
+  "title": "Filter versus ordering, isolated on the fact table",
+  "question": "Q7 filters on side and orders by rating with a LIMIT. The filter and the sort want different indexes. Which does MySQL serve, and does composite column order change the answer?",
+  "query": "Q7CORE",
+  "application_question": "Same question as Q7, with the six dimension joins stripped off.",
+  "sql": "SELECT      pgs.player_id,\n            pgs.team_id,\n            pgs.game_id,\n            pgs.rating,\n            pgs.acs\nFROM        player_game_stat pgs\nWHERE       pgs.side = %s\n  AND       pgs.rating IS NOT NULL\nORDER BY    pgs.rating DESC\nLIMIT 20",
+  "params": [
+    "all"
+  ],
+  "server": "26.10.0",
+  "run_at": "2026-12-10T19:50:15",
+  "rounds": 3,
+  "repeat": 11,
+  "stats_sample_pages": 1000,
+  "designs": [
+    {
+      "design": "no index",
+      "hypothesis": "Full scan plus an explicit sort.",
+      "indexes": [],
+      "first_ms": [
+        8.303,
+        8.521,
+        8.789
+      ],
+      "warm_ms": [
+        8.314,
+        8.404,
+        8.403,
+        8.311,
+        8.232,
+        8.519,
+        8.442,
+        8.539,
+        8.606,
+        8.684,
+        8.448,
+        8.461,
+        8.514,
+        8.485,
+        8.573,
+        8.569,
+        8.534,
+        8.589,
+        8.597,
+        8.566,
+        8.972,
+        8.973,
+        8.969,
+        8.882,
+        8.771,
+        8.527,
+        8.744,
+        8.825,
+        8.844,
+        8.932
+      ],
+      "est_cost_by_round": [
+        5868.0,
+        5868.0,
+        5868.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Limit: 20 row(s)  (cost=5868 rows=20)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (cost=5868 rows=58120)\n        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=58120)\n            -> Table scan on pgs  (cost=5868 rows=58120)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Limit: 20 row(s)  (cost=5868 rows=20)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (cost=5868 rows=58120)\n        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=58120)\n            -> Table scan on pgs  (cost=5868 rows=58120)\n"
+        }
+      ],
+      "explain_analyze": "-> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=10.3..10.3 rows=20 loops=1)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (cost=5868 rows=58120) (actual time=10.3..10.3 rows=20 loops=1)\n        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=58120) (actual time=0.554..9.17 rows=18930 loops=1)\n            -> Table scan on pgs  (cost=5868 rows=58120) (actual time=0.553..6.95 rows=58120 loops=1)\n",
+      "rows_returned": 20
+    },
+    {
+      "design": "INDEX(rating)",
+      "hypothesis": "Ordering can come from the index, but side is a residual filter so it may read far more than 20 rows.",
+      "indexes": [
+        "CREATE INDEX ix_pgs_rating ON player_game_stat (rating)"
+      ],
+      "first_ms": [
+        3.159,
+        3.054,
+        3.039
+      ],
+      "warm_ms": [
+        3.291,
+        3.153,
+        3.093,
+        3.188,
+        3.015,
+        3.041,
+        3.096,
+        2.971,
+        3.029,
+        3.122,
+        2.795,
+        2.819,
+        2.812,
+        2.812,
+        2.829,
+        2.825,
+        2.833,
+        2.771,
+        2.746,
+        2.733,
+        2.956,
+        3.023,
+        3.048,
+        2.998,
+        2.907,
+        2.978,
+        2.965,
+        3.014,
+        2.92,
+        2.945
+      ],
+      "est_cost_by_round": [
+        5868.0,
+        5868.0,
+        5868.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Limit: 20 row(s)  (cost=5868 rows=20)\n    -> Index range scan on pgs using ix_pgs_rating over (NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Limit: 20 row(s)  (cost=5868 rows=20)\n    -> Index range scan on pgs using ix_pgs_rating over (NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060)\n"
+        }
+      ],
+      "explain_analyze": "-> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=2.89..2.89 rows=20 loops=1)\n    -> Index range scan on pgs using ix_pgs_rating over (NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060) (actual time=2.89..2.89 rows=20 loops=1)\n",
+      "rows_returned": 20
+    },
+    {
+      "design": "INDEX(side, rating)",
+      "hypothesis": "Leading column has only 3 values, but once side is fixed the index is already in rating order, so no sort at all.",
+      "indexes": [
+        "CREATE INDEX ix_pgs_side_rating ON player_game_stat (side, rating)"
+      ],
+      "first_ms": [
+        2.022,
+        2.111,
+        2.049
+      ],
+      "warm_ms": [
+        2.0,
+        2.015,
+        2.053,
+        2.13,
+        2.094,
+        2.116,
+        2.086,
+        2.032,
+        2.032,
+        2.022,
+        2.002,
+        1.96,
+        1.978,
+        2.105,
+        1.984,
+        1.962,
+        1.957,
+        1.954,
+        1.955,
+        1.966,
+        1.999,
+        1.981,
+        1.945,
+        1.967,
+        1.977,
+        1.97,
+        1.98,
+        1.962,
+        1.96,
+        1.975
+      ],
+      "est_cost_by_round": [
+        5868.0,
+        5868.0,
+        5868.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Limit: 20 row(s)  (cost=5868 rows=20)\n    -> Index range scan on pgs using ix_pgs_side_rating over (side = 'all' AND NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Limit: 20 row(s)  (cost=5868 rows=20)\n    -> Index range scan on pgs using ix_pgs_side_rating over (side = 'all' AND NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060)\n"
+        }
+      ],
+      "explain_analyze": "-> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=1.86..1.86 rows=20 loops=1)\n    -> Index range scan on pgs using ix_pgs_side_rating over (side = 'all' AND NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060) (actual time=1.86..1.86 rows=20 loops=1)\n",
+      "rows_returned": 20
+    },
+    {
+      "design": "INDEX(rating, side)",
+      "hypothesis": "Ordering first, filter as a residual. Expected to be worse than (side, rating) for this query.",
+      "indexes": [
+        "CREATE INDEX ix_pgs_rating_side ON player_game_stat (rating, side)"
+      ],
+      "first_ms": [
+        2.925,
+        3.013,
+        3.221
+      ],
+      "warm_ms": [
+        2.942,
+        2.912,
+        2.965,
+        2.934,
+        2.892,
+        2.905,
+        2.878,
+        2.87,
+        2.881,
+        2.854,
+        2.877,
+        2.865,
+        2.897,
+        2.89,
+        2.866,
+        2.882,
+        2.877,
+        2.888,
+        2.861,
+        2.888,
+        3.154,
+        2.902,
+        2.807,
+        2.729,
+        2.783,
+        2.771,
+        2.739,
+        2.83,
+        2.994,
+        2.838
+      ],
+      "est_cost_by_round": [
+        5868.0,
+        5868.0,
+        5868.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Limit: 20 row(s)  (cost=5868 rows=20)\n    -> Index range scan on pgs using ix_pgs_rating_side over (NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Limit: 20 row(s)  (cost=5868 rows=20)\n    -> Index range scan on pgs using ix_pgs_rating_side over (NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060)\n"
+        }
+      ],
+      "explain_analyze": "-> Limit: 20 row(s)  (cost=5868 rows=20) (actual time=2.76..2.76 rows=20 loops=1)\n    -> Index range scan on pgs using ix_pgs_rating_side over (NULL < rating) (reverse), with index condition: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=5868 rows=29060) (actual time=2.76..2.76 rows=20 loops=1)\n",
+      "rows_returned": 20
+    }
+  ]
+}

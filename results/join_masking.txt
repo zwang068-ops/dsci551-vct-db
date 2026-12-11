@@ -1,0 +1,81 @@
+==============================================================================
+[4/5] join_masking: Do the dimension joins mask the index decision?
+MySQL 26.10.0   run 2026-12-10T19:50:22   3 rounds x 11 runs
+
+Question: Q7 is Q7CORE plus six joins that only attach names. Does the index that wins on the isolated query still make a difference once those joins are part of the plan?
+Query:    Q7 ('all',) - What are the best individual map performances by rating?
+
+Designs and what I expected:
+  #1 no index: Baseline, with the joins present.
+  #2 INDEX(side, rating): The index that wins on the isolated query. Expected to matter far less, or not at all, once six joins dominate.
+
+PLAN (EXPLAIN ANALYZE)
+#  design               index used                         main access path     sort?  temp table?  est. cost  rows fetched
+-  -------------------  ---------------------------------  -------------------  -----  -----------  ---------  ------------
+1  no index             uq_map_name, fk_game_map, PRIMARY  Index lookup on pgs  YES    no               18136       133,436
+2  INDEX(side, rating)  uq_map_name, fk_game_map, PRIMARY  Index lookup on pgs  YES    no               20784       133,436
+
+TIME (ms; median and middle half of 30 runs per design)
+#  design               first ms  median ms  middle half     vs #1
+-  -------------------  --------  ---------  -----------  --------
+1  no index                42.53      41.38  41.29-41.93  baseline
+2  INDEX(side, rating)     42.19      42.10  41.63-42.36       +2%
+
+READING IT
+  - Fastest: #1 no index, median 41.38 ms.
+  - Within noise of it (middle halves overlap): #2 INDEX(side, rating).
+  - #2 vs #1: 2% slower (41.38 -> 42.10 ms).
+  - Joins, the same in every design: 5 nested-loop, 1 hash.
+  - Optimizer's cheapest estimate: #1 no index (cost 18136). It agrees with the clock.
+  - Cost estimates were identical in all 3 rounds.
+
+How to read the tables:
+  - sort? YES means MySQL sorted the rows itself; no, with an index, means the index already supplied the order.
+  - temp table? YES means MySQL built a temporary table (here, for a GROUP BY) instead of aggregating the rows as they stream in.
+  - est. cost is the optimizer's own estimate, in its internal units, read from the highest step of the EXPLAIN plan that carries one (a final LIMIT or aggregate often carries none). Lower means it expects less work. Compare it between designs of one experiment, not across experiments.
+  - rows fetched is how many rows the table and index access steps handed to the rest of the plan (EXPLAIN ANALYZE actual rows x loops). With a LIMIT, an index scan can stop after 20.
+  - first ms is the first run after each design is built; median ms and the middle half (25th to 75th percentile) come from the other runs. Two designs whose middle halves overlap are a tie.
+
+FULL PLANS
+--- #1 no index ---
+  -> Limit: 20 row(s)  (actual time=51.6..51.6 rows=20 loops=1)
+      -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (actual time=51.6..51.6 rows=20 loops=1)
+          -> Stream results  (cost=18136 rows=17436) (actual time=0.929..49.8 rows=18930 loops=1)
+              -> Nested loop inner join  (cost=18136 rows=17436) (actual time=0.928..45.9 rows=18930 loops=1)
+                  -> Nested loop inner join  (cost=16151 rows=17436) (actual time=0.927..37.3 rows=18930 loops=1)
+                      -> Nested loop inner join  (cost=14165 rows=17436) (actual time=0.926..32.1 rows=18930 loops=1)
+                          -> Nested loop inner join  (cost=7836 rows=1966) (actual time=0.919..19.9 rows=1966 loops=1)
+                              -> Inner hash join (no condition)  (cost=3806 rows=35388) (actual time=0.825..1.48 rows=35388 loops=1)
+                                  -> Table scan on e  (cost=0.00117 rows=18) (actual time=0.00175..0.00571 rows=18 loops=1)
+                                  -> Hash
+                                      -> Nested loop inner join  (cost=266 rows=1966) (actual time=0.0389..0.779 rows=1966 loops=1)
+                                          -> Covering index scan on m using uq_map_name  (cost=1.55 rows=13) (actual time=0.0025..0.004 rows=13 loops=1)
+                                          -> Index lookup on g using fk_game_map (map_id = m.map_id)  (cost=6.41 rows=151) (actual time=0.0401..0.0554 rows=151 loops=13)
+                              -> Filter: (s.event_id = e.event_id)  (cost=0.0139 rows=0.0556) (actual time=474e-6..477e-6 rows=0.0556 loops=35388)
+                                  -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.0139 rows=1) (actual time=390e-6..404e-6 rows=1 loops=35388)
+                          -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=0.263 rows=8.87) (actual time=0.00382..0.00593 rows=9.63 loops=1966)
+                              -> Index lookup on pgs using PRIMARY (game_id = g.game_id)  (cost=0.263 rows=29.6) (actual time=0.00367..0.00468 rows=29.6 loops=1966)
+                      -> Single-row index lookup on t using PRIMARY (team_id = pgs.team_id)  (cost=0.0139 rows=1) (actual time=187e-6..202e-6 rows=1 loops=18930)
+                  -> Single-row index lookup on p using PRIMARY (player_id = pgs.player_id)  (cost=0.0139 rows=1) (actual time=374e-6..388e-6 rows=1 loops=18930)
+
+--- #2 INDEX(side, rating) ---
+  -> Limit: 20 row(s)  (actual time=51..51 rows=20 loops=1)
+      -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (actual time=51..51 rows=20 loops=1)
+          -> Stream results  (cost=20784 rows=29060) (actual time=0.891..49.3 rows=18930 loops=1)
+              -> Nested loop inner join  (cost=20784 rows=29060) (actual time=0.89..46 rows=18930 loops=1)
+                  -> Nested loop inner join  (cost=17474 rows=29060) (actual time=0.889..37.3 rows=18930 loops=1)
+                      -> Nested loop inner join  (cost=14165 rows=29060) (actual time=0.888..32 rows=18930 loops=1)
+                          -> Nested loop inner join  (cost=7836 rows=1966) (actual time=0.882..19.6 rows=1966 loops=1)
+                              -> Inner hash join (no condition)  (cost=3806 rows=35388) (actual time=0.791..1.46 rows=35388 loops=1)
+                                  -> Table scan on e  (cost=0.00117 rows=18) (actual time=0.00183..0.00488 rows=18 loops=1)
+                                  -> Hash
+                                      -> Nested loop inner join  (cost=266 rows=1966) (actual time=0.0377..0.745 rows=1966 loops=1)
+                                          -> Covering index scan on m using uq_map_name  (cost=1.55 rows=13) (actual time=0.00258..0.00408 rows=13 loops=1)
+                                          -> Index lookup on g using fk_game_map (map_id = m.map_id)  (cost=6.41 rows=151) (actual time=0.0381..0.0528 rows=151 loops=13)
+                              -> Filter: (s.event_id = e.event_id)  (cost=0.0139 rows=0.0556) (actual time=467e-6..469e-6 rows=0.0556 loops=35388)
+                                  -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.0139 rows=1) (actual time=380e-6..395e-6 rows=1 loops=35388)
+                          -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=0.264 rows=14.8) (actual time=0.00385..0.006 rows=9.63 loops=1966)
+                              -> Index lookup on pgs using PRIMARY (game_id = g.game_id)  (cost=0.264 rows=29.6) (actual time=0.0037..0.00473 rows=29.6 loops=1966)
+                      -> Single-row index lookup on t using PRIMARY (team_id = pgs.team_id)  (cost=0.0139 rows=1) (actual time=190e-6..204e-6 rows=1 loops=18930)
+                  -> Single-row index lookup on p using PRIMARY (player_id = pgs.player_id)  (cost=0.0139 rows=1) (actual time=376e-6..391e-6 rows=1 loops=18930)
+

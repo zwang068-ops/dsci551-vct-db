@@ -1,0 +1,82 @@
+==============================================================================
+[3/5] join_shape: Join order and algorithm across a 3-order-of-magnitude size range
+MySQL 26.10.0   run 2026-12-10T19:50:20   3 rounds x 11 runs
+
+Question: Q9 joins a ~30-row reference table to the bridge table to game to series. Which table does MySQL drive from, and does it pick a hash join or nested loop with index lookup?
+Query:    Q9 ('Viper', 'Viper', 'Breeze') - How has one agent's presence on one map moved across patches?
+
+Designs and what I expected:
+  #1 no extra index: Only primary keys and the FK indexes.
+  #2 INDEX(agent_id) on bridge: Gives a nested-loop path driven from the agent table.
+  #3 INDEX(patch) on series: Helps the GROUP BY on patch, maybe supplying order.
+
+PLAN (EXPLAIN ANALYZE)
+#  design                     index used            main access path              sort?  temp table?  est. cost  rows fetched
+-  -------------------------  --------------------  ----------------------------  -----  -----------  ---------  ------------
+1  no extra index             fk_game_map, PRIMARY  Covering index lookup on pga  YES    no                 852         3,078
+2  INDEX(agent_id) on bridge  fk_game_map, PRIMARY  Covering index lookup on pga  YES    no                 852         3,078
+3  INDEX(patch) on series     fk_game_map, PRIMARY  Covering index lookup on pga  YES    no                 779         3,078
+
+TIME (ms; median and middle half of 30 runs per design)
+#  design                     first ms  median ms  middle half     vs #1
+-  -------------------------  --------  ---------  -----------  --------
+1  no extra index                 1.43       1.39    1.37-1.40  baseline
+2  INDEX(agent_id) on bridge      1.42       1.38    1.35-1.41       -1%
+3  INDEX(patch) on series         1.48       1.48    1.45-1.51       +7%
+
+READING IT
+  - Fastest: #2 INDEX(agent_id) on bridge, median 1.38 ms.
+  - Within noise of it (middle halves overlap): #1 no extra index.
+  - #2 vs #1: 1% faster (1.39 -> 1.38 ms).
+  - #3 vs #1: 7% slower (1.39 -> 1.48 ms).
+  - Joins, the same in every design: 3 nested-loop, no hash join; driven from g (index lookup via fk_game_map).
+  - Optimizer's cheapest estimate: #3 INDEX(patch) on series (cost 779). The clock disagrees: it measured 1.48 ms against 1.38 ms.
+  - Cost estimates were identical in all 3 rounds.
+
+How to read the tables:
+  - sort? YES means MySQL sorted the rows itself; no, with an index, means the index already supplied the order.
+  - temp table? YES means MySQL built a temporary table (here, for a GROUP BY) instead of aggregating the rows as they stream in.
+  - est. cost is the optimizer's own estimate, in its internal units, read from the highest step of the EXPLAIN plan that carries one (a final LIMIT or aggregate often carries none). Lower means it expects less work. Compare it between designs of one experiment, not across experiments.
+  - rows fetched is how many rows the table and index access steps handed to the rest of the plan (EXPLAIN ANALYZE actual rows x loops). With a LIMIT, an index scan can stop after 20.
+  - first ms is the first run after each design is built; median ms and the middle half (25th to 75th percentile) come from the other runs. Two designs whose middle halves overlap are a tie.
+
+FULL PLANS
+--- #1 no extra index ---
+  -> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)  (actual time=1.2..1.34 rows=9 loops=1)
+      -> Sort: s.patch  (actual time=1.14..1.18 rows=1360 loops=1)
+          -> Stream results  (cost=852 rows=1611) (actual time=0.0749..1.01 rows=1360 loops=1)
+              -> Nested loop inner join  (cost=852 rows=1611) (actual time=0.0738..0.872 rows=1360 loops=1)
+                  -> Nested loop inner join  (cost=288 rows=1611) (actual time=0.0727..0.413 rows=1360 loops=1)
+                      -> Nested loop inner join  (cost=85.8 rows=161) (actual time=0.0705..0.179 rows=136 loops=1)
+                          -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179) (actual time=0.0677..0.0734 rows=179 loops=1)
+                          -> Filter: (s.patch is not null)  (cost=0.251 rows=0.9) (actual time=501e-6..531e-6 rows=0.76 loops=179)
+                              -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.251 rows=1) (actual time=436e-6..451e-6 rows=1 loops=179)
+                      -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.261 rows=10) (actual time=0.00101..0.0014 rows=10 loops=136)
+                  -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1) (actual time=253e-6..268e-6 rows=1 loops=1360)
+
+--- #2 INDEX(agent_id) on bridge ---
+  -> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)  (actual time=1.19..1.33 rows=9 loops=1)
+      -> Sort: s.patch  (actual time=1.14..1.17 rows=1360 loops=1)
+          -> Stream results  (cost=852 rows=1611) (actual time=0.0712..1.01 rows=1360 loops=1)
+              -> Nested loop inner join  (cost=852 rows=1611) (actual time=0.0703..0.867 rows=1360 loops=1)
+                  -> Nested loop inner join  (cost=288 rows=1611) (actual time=0.0692..0.404 rows=1360 loops=1)
+                      -> Nested loop inner join  (cost=85.8 rows=161) (actual time=0.067..0.175 rows=136 loops=1)
+                          -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179) (actual time=0.0649..0.0702 rows=179 loops=1)
+                          -> Filter: (s.patch is not null)  (cost=0.251 rows=0.9) (actual time=487e-6..517e-6 rows=0.76 loops=179)
+                              -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.251 rows=1) (actual time=426e-6..439e-6 rows=1 loops=179)
+                      -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.261 rows=10) (actual time=987e-6..0.00138 rows=10 loops=136)
+                  -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1) (actual time=257e-6..271e-6 rows=1 loops=1360)
+
+--- #3 INDEX(patch) on series ---
+  -> Group aggregate: count(distinct game.game_id), sum(tmp_field), count(distinct game.game_id), sum(tmp_field)  (actual time=1.32..1.48 rows=9 loops=1)
+      -> Sort: s.patch  (actual time=1.27..1.31 rows=1360 loops=1)
+          -> Stream results  (cost=779 rows=1457) (actual time=0.079..1.13 rows=1360 loops=1)
+              -> Nested loop inner join  (cost=779 rows=1457) (actual time=0.0782..0.971 rows=1360 loops=1)
+                  -> Nested loop inner join  (cost=269 rows=1457) (actual time=0.0771..0.452 rows=1360 loops=1)
+                      -> Nested loop inner join  (cost=85.8 rows=146) (actual time=0.0749..0.195 rows=136 loops=1)
+                          -> Index lookup on g using fk_game_map (map_id = '3')  (cost=23.2 rows=179) (actual time=0.0728..0.0787 rows=179 loops=1)
+                          -> Filter: (s.patch is not null)  (cost=0.25 rows=0.814) (actual time=547e-6..580e-6 rows=0.76 loops=179)
+                              -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.25 rows=1) (actual time=475e-6..491e-6 rows=1 loops=179)
+                      -> Covering index lookup on pga using PRIMARY (game_id = g.game_id)  (cost=0.262 rows=10) (actual time=0.0011..0.00155 rows=10 loops=136)
+                  -> Single-row index lookup on a using PRIMARY (agent_id = pga.agent_id)  (cost=0.25 rows=1) (actual time=290e-6..305e-6 rows=1 loops=1360)
+

@@ -1,0 +1,132 @@
+{
+  "experiment": "join_masking",
+  "title": "Do the dimension joins mask the index decision?",
+  "question": "Q7 is Q7CORE plus six joins that only attach names. Does the index that wins on the isolated query still make a difference once those joins are part of the plan?",
+  "query": "Q7",
+  "application_question": "What are the best individual map performances by rating?",
+  "sql": "SELECT      p.handle,\n            t.name          AS team,\n            m.name          AS map,\n            e.name          AS event,\n            pgs.rating,\n            pgs.acs,\n            pgs.kills,\n            pgs.deaths\nFROM        player_game_stat pgs\nJOIN        player p ON p.player_id = pgs.player_id\nJOIN        team   t ON t.team_id   = pgs.team_id\nJOIN        game   g ON g.game_id   = pgs.game_id\nJOIN        map    m ON m.map_id    = g.map_id\nJOIN        series s ON s.series_id = g.series_id\nJOIN        event  e ON e.event_id  = s.event_id\nWHERE       pgs.side = %s\n  AND       pgs.rating IS NOT NULL\nORDER BY    pgs.rating DESC\nLIMIT 20",
+  "params": [
+    "all"
+  ],
+  "server": "26.10.0",
+  "run_at": "2026-12-10T19:50:22",
+  "rounds": 3,
+  "repeat": 11,
+  "stats_sample_pages": 1000,
+  "designs": [
+    {
+      "design": "no index",
+      "hypothesis": "Baseline, with the joins present.",
+      "indexes": [],
+      "first_ms": [
+        44.005,
+        41.952,
+        42.535
+      ],
+      "warm_ms": [
+        43.155,
+        43.173,
+        42.05,
+        41.428,
+        41.304,
+        41.764,
+        41.689,
+        41.366,
+        41.326,
+        41.286,
+        41.963,
+        41.929,
+        41.934,
+        42.081,
+        41.192,
+        41.513,
+        41.281,
+        41.327,
+        41.066,
+        41.178,
+        42.375,
+        42.015,
+        41.115,
+        41.584,
+        41.314,
+        41.31,
+        41.309,
+        40.842,
+        41.176,
+        41.401
+      ],
+      "est_cost_by_round": [
+        18136.0,
+        18136.0,
+        18136.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Limit: 20 row(s)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk\n        -> Stream results  (cost=18136 rows=17436)\n            -> Nested loop inner join  (cost=18136 rows=17436)\n                -> Nested loop inner join  (cost=16151 rows=17436)\n                    -> Nested loop inner join  (cost=14165 rows=17436)\n                        -> Nested loop inner join  (cost=7836 rows=1966)\n                            -> Inner hash join (no condition)  (cost=3806 rows=35388)\n                                -> Table scan on e  (cost=0.00117 rows=18)\n                                -> Hash\n                                    -> Nested loop inner join  (cost=266 rows=1966)\n                                        -> Covering index scan on m using uq_map_name  (cost=1.55 rows=13)\n                                        -> Index lookup on g using fk_game_map (map_id = m.map_id)  (cost=6.41 rows=151)\n                            -> Filter: (s.event_id = e.event_id)  (cost=0.0139 rows=0.0556)\n                                -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.0139 rows=1)\n                        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=0.263 rows=8.87)\n                            -> Index lookup on pgs using PRIMARY (game_id = g.game_id)  (cost=0.263 rows=29.6)\n                    -> Single-row index lookup on t using PRIMARY (team_id = pgs.team_id)  (cost=0.0139 rows=1)\n                -> Single-row index lookup on p using PRIMARY (player_id = pgs.player_id)  (cost=0.0139 rows=1)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Limit: 20 row(s)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk\n        -> Stream results  (cost=18136 rows=17436)\n            -> Nested loop inner join  (cost=18136 rows=17436)\n                -> Nested loop inner join  (cost=16151 rows=17436)\n                    -> Nested loop inner join  (cost=14165 rows=17436)\n                        -> Nested loop inner join  (cost=7836 rows=1966)\n                            -> Inner hash join (no condition)  (cost=3806 rows=35388)\n                                -> Table scan on e  (cost=0.00117 rows=18)\n                                -> Hash\n                                    -> Nested loop inner join  (cost=266 rows=1966)\n                                        -> Covering index scan on m using uq_map_name  (cost=1.55 rows=13)\n                                        -> Index lookup on g using fk_game_map (map_id = m.map_id)  (cost=6.41 rows=151)\n                            -> Filter: (s.event_id = e.event_id)  (cost=0.0139 rows=0.0556)\n                                -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.0139 rows=1)\n                        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=0.263 rows=8.87)\n                            -> Index lookup on pgs using PRIMARY (game_id = g.game_id)  (cost=0.263 rows=29.6)\n                    -> Single-row index lookup on t using PRIMARY (team_id = pgs.team_id)  (cost=0.0139 rows=1)\n                -> Single-row index lookup on p using PRIMARY (player_id = pgs.player_id)  (cost=0.0139 rows=1)\n"
+        }
+      ],
+      "explain_analyze": "-> Limit: 20 row(s)  (actual time=51.6..51.6 rows=20 loops=1)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (actual time=51.6..51.6 rows=20 loops=1)\n        -> Stream results  (cost=18136 rows=17436) (actual time=0.929..49.8 rows=18930 loops=1)\n            -> Nested loop inner join  (cost=18136 rows=17436) (actual time=0.928..45.9 rows=18930 loops=1)\n                -> Nested loop inner join  (cost=16151 rows=17436) (actual time=0.927..37.3 rows=18930 loops=1)\n                    -> Nested loop inner join  (cost=14165 rows=17436) (actual time=0.926..32.1 rows=18930 loops=1)\n                        -> Nested loop inner join  (cost=7836 rows=1966) (actual time=0.919..19.9 rows=1966 loops=1)\n                            -> Inner hash join (no condition)  (cost=3806 rows=35388) (actual time=0.825..1.48 rows=35388 loops=1)\n                                -> Table scan on e  (cost=0.00117 rows=18) (actual time=0.00175..0.00571 rows=18 loops=1)\n                                -> Hash\n                                    -> Nested loop inner join  (cost=266 rows=1966) (actual time=0.0389..0.779 rows=1966 loops=1)\n                                        -> Covering index scan on m using uq_map_name  (cost=1.55 rows=13) (actual time=0.0025..0.004 rows=13 loops=1)\n                                        -> Index lookup on g using fk_game_map (map_id = m.map_id)  (cost=6.41 rows=151) (actual time=0.0401..0.0554 rows=151 loops=13)\n                            -> Filter: (s.event_id = e.event_id)  (cost=0.0139 rows=0.0556) (actual time=474e-6..477e-6 rows=0.0556 loops=35388)\n                                -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.0139 rows=1) (actual time=390e-6..404e-6 rows=1 loops=35388)\n                        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=0.263 rows=8.87) (actual time=0.00382..0.00593 rows=9.63 loops=1966)\n                            -> Index lookup on pgs using PRIMARY (game_id = g.game_id)  (cost=0.263 rows=29.6) (actual time=0.00367..0.00468 rows=29.6 loops=1966)\n                    -> Single-row index lookup on t using PRIMARY (team_id = pgs.team_id)  (cost=0.0139 rows=1) (actual time=187e-6..202e-6 rows=1 loops=18930)\n                -> Single-row index lookup on p using PRIMARY (player_id = pgs.player_id)  (cost=0.0139 rows=1) (actual time=374e-6..388e-6 rows=1 loops=18930)\n",
+      "rows_returned": 20
+    },
+    {
+      "design": "INDEX(side, rating)",
+      "hypothesis": "The index that wins on the isolated query. Expected to matter far less, or not at all, once six joins dominate.",
+      "indexes": [
+        "CREATE INDEX ix_pgs_side_rating ON player_game_stat (side, rating)"
+      ],
+      "first_ms": [
+        42.451,
+        40.575,
+        42.185
+      ],
+      "warm_ms": [
+        42.613,
+        42.654,
+        42.666,
+        42.041,
+        41.568,
+        42.119,
+        42.091,
+        42.195,
+        42.079,
+        41.529,
+        41.392,
+        41.28,
+        41.502,
+        41.503,
+        41.376,
+        41.211,
+        42.126,
+        42.442,
+        42.381,
+        42.312,
+        42.42,
+        42.6,
+        42.396,
+        41.834,
+        42.232,
+        42.096,
+        42.173,
+        42.054,
+        41.925,
+        42.109
+      ],
+      "est_cost_by_round": [
+        20784.0,
+        20784.0,
+        20784.0
+      ],
+      "fk_indexes_restored": [],
+      "explain_tree": "-> Limit: 20 row(s)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk\n        -> Stream results  (cost=20784 rows=29060)\n            -> Nested loop inner join  (cost=20784 rows=29060)\n                -> Nested loop inner join  (cost=17474 rows=29060)\n                    -> Nested loop inner join  (cost=14165 rows=29060)\n                        -> Nested loop inner join  (cost=7836 rows=1966)\n                            -> Inner hash join (no condition)  (cost=3806 rows=35388)\n                                -> Table scan on e  (cost=0.00117 rows=18)\n                                -> Hash\n                                    -> Nested loop inner join  (cost=266 rows=1966)\n                                        -> Covering index scan on m using uq_map_name  (cost=1.55 rows=13)\n                                        -> Index lookup on g using fk_game_map (map_id = m.map_id)  (cost=6.41 rows=151)\n                            -> Filter: (s.event_id = e.event_id)  (cost=0.0139 rows=0.0556)\n                                -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.0139 rows=1)\n                        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=0.264 rows=14.8)\n                            -> Index lookup on pgs using PRIMARY (game_id = g.game_id)  (cost=0.264 rows=29.6)\n                    -> Single-row index lookup on t using PRIMARY (team_id = pgs.team_id)  (cost=0.0139 rows=1)\n                -> Single-row index lookup on p using PRIMARY (player_id = pgs.player_id)  (cost=0.0139 rows=1)\n",
+      "explain_rows": [
+        {
+          "EXPLAIN": "-> Limit: 20 row(s)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk\n        -> Stream results  (cost=20784 rows=29060)\n            -> Nested loop inner join  (cost=20784 rows=29060)\n                -> Nested loop inner join  (cost=17474 rows=29060)\n                    -> Nested loop inner join  (cost=14165 rows=29060)\n                        -> Nested loop inner join  (cost=7836 rows=1966)\n                            -> Inner hash join (no condition)  (cost=3806 rows=35388)\n                                -> Table scan on e  (cost=0.00117 rows=18)\n                                -> Hash\n                                    -> Nested loop inner join  (cost=266 rows=1966)\n                                        -> Covering index scan on m using uq_map_name  (cost=1.55 rows=13)\n                                        -> Index lookup on g using fk_game_map (map_id = m.map_id)  (cost=6.41 rows=151)\n                            -> Filter: (s.event_id = e.event_id)  (cost=0.0139 rows=0.0556)\n                                -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.0139 rows=1)\n                        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=0.264 rows=14.8)\n                            -> Index lookup on pgs using PRIMARY (game_id = g.game_id)  (cost=0.264 rows=29.6)\n                    -> Single-row index lookup on t using PRIMARY (team_id = pgs.team_id)  (cost=0.0139 rows=1)\n                -> Single-row index lookup on p using PRIMARY (player_id = pgs.player_id)  (cost=0.0139 rows=1)\n"
+        }
+      ],
+      "explain_analyze": "-> Limit: 20 row(s)  (actual time=51..51 rows=20 loops=1)\n    -> Sort: pgs.rating DESC, limit input to 20 row(s) per chunk  (actual time=51..51 rows=20 loops=1)\n        -> Stream results  (cost=20784 rows=29060) (actual time=0.891..49.3 rows=18930 loops=1)\n            -> Nested loop inner join  (cost=20784 rows=29060) (actual time=0.89..46 rows=18930 loops=1)\n                -> Nested loop inner join  (cost=17474 rows=29060) (actual time=0.889..37.3 rows=18930 loops=1)\n                    -> Nested loop inner join  (cost=14165 rows=29060) (actual time=0.888..32 rows=18930 loops=1)\n                        -> Nested loop inner join  (cost=7836 rows=1966) (actual time=0.882..19.6 rows=1966 loops=1)\n                            -> Inner hash join (no condition)  (cost=3806 rows=35388) (actual time=0.791..1.46 rows=35388 loops=1)\n                                -> Table scan on e  (cost=0.00117 rows=18) (actual time=0.00183..0.00488 rows=18 loops=1)\n                                -> Hash\n                                    -> Nested loop inner join  (cost=266 rows=1966) (actual time=0.0377..0.745 rows=1966 loops=1)\n                                        -> Covering index scan on m using uq_map_name  (cost=1.55 rows=13) (actual time=0.00258..0.00408 rows=13 loops=1)\n                                        -> Index lookup on g using fk_game_map (map_id = m.map_id)  (cost=6.41 rows=151) (actual time=0.0381..0.0528 rows=151 loops=13)\n                            -> Filter: (s.event_id = e.event_id)  (cost=0.0139 rows=0.0556) (actual time=467e-6..469e-6 rows=0.0556 loops=35388)\n                                -> Single-row index lookup on s using PRIMARY (series_id = g.series_id)  (cost=0.0139 rows=1) (actual time=380e-6..395e-6 rows=1 loops=35388)\n                        -> Filter: ((pgs.side = 'all') and (pgs.rating is not null))  (cost=0.264 rows=14.8) (actual time=0.00385..0.006 rows=9.63 loops=1966)\n                            -> Index lookup on pgs using PRIMARY (game_id = g.game_id)  (cost=0.264 rows=29.6) (actual time=0.0037..0.00473 rows=29.6 loops=1966)\n                    -> Single-row index lookup on t using PRIMARY (team_id = pgs.team_id)  (cost=0.0139 rows=1) (actual time=190e-6..204e-6 rows=1 loops=18930)\n                -> Single-row index lookup on p using PRIMARY (player_id = pgs.player_id)  (cost=0.0139 rows=1) (actual time=376e-6..391e-6 rows=1 loops=18930)\n",
+      "rows_returned": 20
+    }
+  ]
+}

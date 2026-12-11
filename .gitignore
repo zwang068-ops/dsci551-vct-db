@@ -1,0 +1,8 @@
+# local environment and caches
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# raw vlr.gg pages (about 240 MB); data/ holds everything parsed from them
+cache/
